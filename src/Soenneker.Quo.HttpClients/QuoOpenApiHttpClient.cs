@@ -16,9 +16,9 @@ public sealed class QuoOpenApiHttpClient : IQuoOpenApiHttpClient
 {
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
-    private readonly string _cacheKey = $"{nameof(QuoOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private readonly string _cacheKey = CreateCacheKey();
 
-    private const string _prodBaseUrl = "https://api.openphone.com/";
+    private static readonly Uri _prodBaseAddress = new("https://api.openphone.com/");
 
     public QuoOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -28,19 +28,27 @@ public sealed class QuoOpenApiHttpClient : IQuoOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_cacheKey, (config: _config, baseUrl: _config["Quo:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_cacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Quo:ApiKey");
+            string? baseUrl = config["Quo:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("Quo:ApiKey");
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {"Authorization", apiKey},
                 }
             };
         }, cancellationToken);
+    }
+
+    private static string CreateCacheKey()
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        Guid.NewGuid().TryWriteBytes(bytes);
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
     public void Dispose()
